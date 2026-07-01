@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kagent
+  namespace: kagent
+  labels:
+    app: kagent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kagent
+  template:
+    metadata:
+      labels:
+        app: kagent
+    spec:
+      serviceAccountName: kagent-sa
+      # On Linux, inject the host IP so the agent can reach Ollama
+      hostAliases:
+        - ip: "172.17.0.1"          # default Docker bridge — overridden by init container
+          hostnames:
+            - "host.docker.internal"
+      initContainers:
+        - name: detect-host-ip
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              # Use the OLLAMA_BASE_URL already set via env/configmap — just forward it
+              echo "OLLAMA_BASE_URL=${OLLAMA_BASE_URL}" > /config/ollama-url.env
+              echo "Using Ollama URL: ${OLLAMA_BASE_URL}"
+          envFrom:
+            - configMapRef:
+                name: kagent-config
+          volumeMounts:
+            - name: dynamic-config
+              mountPath: /config
+      containers:
+        - name: kagent
+          image: kagent-monitor:latest
+          imagePullPolicy: Never          # built locally via Kind load
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: kagent-config
+          env:
+            - name: DYNAMIC_ENV_FILE
+              value: /config/ollama-url.env
+          volumeMounts:
+            - name: dynamic-config
+              mountPath: /config
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: dynamic-config
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kagent
+  namespace: kagent
+spec:
+  selector:
+    app: kagent
+  ports:
+    - port: 8080
+      targetPort: 8080
+  type: ClusterIP

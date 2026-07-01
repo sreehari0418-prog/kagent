@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kagent-config
+  namespace: kagent
+data:
+  # Override with your host IP if host.docker.internal doesn't resolve
+  OLLAMA_BASE_URL: "http://host.docker.internal:11434"
+  OLLAMA_MODEL: "llama3.2"
+  LOG_LEVEL: "INFO"
